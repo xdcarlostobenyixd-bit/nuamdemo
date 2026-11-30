@@ -1,0 +1,207 @@
+import http.cookiejar
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from http.server import ThreadingHTTPServer
+
+import server as app
+
+
+def rut_for(body):
+    total = 0
+    multiplier = 2
+    for digit in reversed(str(body)):
+        total += int(digit) * multiplier
+        multiplier = 2 if multiplier == 7 else multiplier + 1
+    remainder = 11 - total % 11
+    verifier = "0" if remainder == 11 else "K" if remainder == 10 else str(remainder)
+    return f"{body}-{verifier}"
+
+
+class ApplicationApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        app.DB_PATH = Path(self.tempdir.name) / "test.sqlite"
+        app.seed()
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), app.NuamHandler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.httpd.server_port}"
+        self.cookies = http.cookiejar.CookieJar()
+        self.client = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(self.cookies)
+        )
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=3)
+        self.tempdir.cleanup()
+
+    def request(self, path, method="GET", payload=None, client=None, headers=None):
+        body = None if payload is None else json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(
+            self.base_url + path,
+            data=body,
+            method=method,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        try:
+            response = (client or self.client).open(request, timeout=5)
+        except urllib.error.HTTPError as error:
+            response = error
+        data = response.read()
+        return response.status, json.loads(data) if data else None
+
+    def login(self, username="analista"):
+        status, body = self.request(
+            "/api/login",
+            "POST",
+            {"username": username, "password": "NUAM2026"},
+        )
+        self.assertEqual(status, 200)
+        return body
+
+    def test_requires_authentication_and_rejects_bad_credentials(self):
+        status, _ = self.request("/api/dashboard")
+        self.assertEqual(status, 401)
+
+        status, body = self.request(
+            "/api/login",
+            "POST",
+            {"username": "analista", "password": "incorrecta"},
+        )
+        self.assertEqual(status, 401)
+        self.assertIn("error", body)
+
+    def test_validated_batch_persists_records_and_detects_existing_duplicates(self):
+        self.login()
+        first_rut = rut_for(12345670)
+        warning_rut = rut_for(12345671)
+        invalid_rut = rut_for(12345672)[:-1] + ("0" if rut_for(12345672)[-1] != "0" else "1")
+        amount_rut = rut_for(12345673)
+        period_rut = rut_for(12345674)
+        rows = [
+            ["rut", "periodo", "monto"],
+            [first_rut, "2028", "12500000"],
+            [first_rut, "2028", "13000000"],
+            [invalid_rut, "2028", "1000"],
+            [warning_rut, "2027", "120.000.001"],
+            [amount_rut, "2026", "no-es-monto"],
+            [period_rut, "20XX", "1000"],
+        ]
+
+        status, result = self.request(
+            "/api/validate",
+            "POST",
+            {"filename": "carga.csv", "rows": rows},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["validRows"], 1)
+        self.assertEqual(result["warnedRows"], 1)
+        self.assertEqual(result["rejectedRows"], 4)
+        self.assertEqual(len(result["details"]), 6)
+
+        status, listing = self.request("/api/declarations")
+        self.assertEqual(status, 200)
+        batch_records = [
+            item for item in listing["items"]
+            if f"-{result['batchId']:06d}-" in item["id"]
+        ]
+        self.assertEqual(len(batch_records), 6)
+        self.assertEqual(
+            {item["estado"] for item in batch_records},
+            {"Valido", "Rechazado", "Advertencia"},
+        )
+
+        status, repeated = self.request(
+            "/api/validate",
+            "POST",
+            {
+                "filename": "repetido.csv",
+                "rows": [["rut", "periodo", "monto"], [first_rut, "2028", "12500000"]],
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(repeated["rejectedRows"], 1)
+        self.assertEqual(repeated["details"][0]["codigo"], "DUP")
+
+    def test_role_permissions_and_expired_sessions(self):
+        self.assertEqual(self.login("auditor")["profile"], "Auditor")
+        self.assertEqual(self.request("/api/dashboard")[0], 200)
+        self.assertEqual(self.request("/api/audit")[0], 200)
+        self.assertEqual(
+            self.request(
+                "/api/validate",
+                "POST",
+                {"filename": "no.csv", "rows": [["rut", "periodo", "monto"]]},
+            )[0],
+            403,
+        )
+
+        token = "expired-test-session"
+        with app.connect() as db:
+            user_id = db.execute("SELECT id FROM users WHERE username='analista'").fetchone()[0]
+            db.execute(
+                "INSERT INTO sessions(token,user_id,expires_at) VALUES(?,?,datetime('now','-1 hour'))",
+                (token, user_id),
+            )
+        status, body = self.request(
+            "/api/session",
+            headers={"Cookie": f"nuam_session={token}"},
+            client=urllib.request.build_opener(),
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(body["authenticated"])
+
+    def test_invalid_headers_are_rejected_without_writing_a_batch(self):
+        self.login()
+        status, body = self.request(
+            "/api/validate",
+            "POST",
+            {"filename": "mal.csv", "rows": [["rut", "periodo"], ["12.345.678-5", "2026"]]},
+        )
+        self.assertEqual(status, 422)
+        self.assertIn("monto", body["errors"][0])
+        with app.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM validation_batches").fetchone()[0], 0)
+
+    def test_bom_headers_and_empty_data_are_handled(self):
+        self.login()
+        status, result = self.request(
+            "/api/validate",
+            "POST",
+            {"filename": "bom.csv", "rows": [["\ufeffrut", "periodo", "monto"], [rut_for(12345675), "2028", "100"]]},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["validRows"], 1)
+
+        status, result = self.request(
+            "/api/validate",
+            "POST",
+            {"filename": "empty.csv", "rows": [["rut", "periodo", "monto"]]},
+        )
+        self.assertEqual(status, 422)
+        self.assertIn("no contiene registros", result["errors"][0])
+
+    def test_logout_invalidates_session_and_records_the_event(self):
+        self.login()
+        status, body = self.request("/api/logout", "POST", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["loggedOut"])
+        status, session = self.request("/api/session")
+        self.assertEqual(status, 200)
+        self.assertFalse(session["authenticated"])
+        with app.connect() as db:
+            event = db.execute(
+                "SELECT action FROM audit_events WHERE action='Cierre de sesión'"
+            ).fetchone()
+        self.assertIsNotNone(event)
+
+
+if __name__ == "__main__":
+    unittest.main()

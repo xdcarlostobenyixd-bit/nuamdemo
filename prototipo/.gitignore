@@ -1,0 +1,4 @@
+__pycache__/
+nuam.db
+nuam.db-shm
+nuam.db-wal

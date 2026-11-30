@@ -1,26 +1,28 @@
-# Prototipo NUAM DJ1948 — Entregables
+# Entregables NUAM DJ1948
 
-## 1. Acceso por perfiles
-- [x] Mostrar login simulado con Administrador, Analista tributario y Auditor.
-- [x] Permitir ingresar sin backend usando el perfil seleccionado.
-- [x] Mostrar una navegación diferente según el perfil activo.
+## Aplicación
+- [x] Acceso con usuarios y perfiles persistidos.
+- [x] Autorización de rutas de API por perfil.
+- [x] Sesiones HTTP con expiración del lado del servidor.
+- [x] Ingesta CSV y XLSX desde el navegador.
+- [x] Validación de estructura, RUT, período, monto y duplicados.
+- [x] Persistencia de lote y registros en SQLite.
+- [x] Mantenedor conectado a los datos persistidos, búsqueda y filtros.
+- [x] Detalle de declaración y reporte imprimible.
+- [x] Exportación CSV de datos filtrados y bitácora.
+- [x] Bitácora persistente de acciones.
+- [x] Layout responsive para escritorio, tablet y móvil.
 
-## 2. Dashboard e ingesta
-- [x] Mostrar indicadores de lotes procesados, validación y rechazos.
-- [x] Permitir seleccionar un archivo local o simular drag-and-drop.
-- [x] Mostrar progreso y estados Cargado, En validación, Exitoso y Error.
+## Calidad y entrega
+- [x] Pruebas API de autenticación, permisos, sesión y validación.
+- [x] Pruebas de persistencia y detección de duplicados.
+- [x] Ejecución verificada del flujo navegador → API → SQLite → mantenedor.
+- [x] Instrucciones de ejecución para Windows.
+- [x] Presentación imprimible y guion de elevator pitch.
+- [x] Plan de mantención documentado.
 
-## 3. Mantenedor y detalle
-- [x] Mostrar declaraciones DJ1948 de ejemplo.
-- [x] Filtrar por RUT, período y estado.
-- [x] Abrir detalle con datos, validaciones y resultado.
-- [x] Permitir exportaciones simuladas a PDF/Excel.
-
-## 4. Auditoría y responsive
-- [x] Mostrar eventos y acciones simuladas del prototipo.
-- [x] Mantener consistencia visual y semáforo de estados.
-- [x] Adaptar layout a escritorio, tablet y móvil.
-
-## 5. Evidencia de navegación
-- [x] Servir `manus-routes.json` con las rutas visibles del prototipo.
-- [x] Verificar carga HTTP, interacción básica y ausencia de backend.
+## Pendiente antes de declarar cumplimiento académico total
+- [ ] Comparar cada requerimiento funcional y no funcional de Dreamshaper con una prueba de aceptación.
+- [ ] Adjuntar evidencias reales de ejecución, resultados y defensa del equipo.
+- [ ] Confirmar con el docente/área tributaria las reglas de negocio y normativas aplicables.
+- [ ] No usar datos personales reales ni desplegar fuera de localhost sin revisión de seguridad.

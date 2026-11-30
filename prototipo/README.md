@@ -1,62 +1,63 @@
-# NUAM — Prototipo DJ1948
+# NUAM — Aplicación DJ1948
 
-Aplicación web estática y funcional que demuestra el flujo de carga, validación, consulta y auditoría de calificaciones tributarias DJ1948.
+## 1. Propuesta de valor
 
-## Funcionalidades
+NUAM DJ1948 es una aplicación web navegable que controla la carga, validación, consulta y trazabilidad de declaraciones tributarias asociadas a calificaciones.
 
-- Acceso simulado por tres perfiles: Administrador, Analista tributario y Auditor.
-- Navegación y permisos diferenciados según el perfil.
-- Carga de archivos CSV o XLSX con límite de 50 MB.
-- Validación real de columnas obligatorias, RUT, período, monto y duplicados en CSV.
-- Lectura XLSX en el navegador mediante SheetJS.
-- Barra de progreso y resultados de válidos, advertencias y rechazados.
-- Mantenedor con búsqueda por RUT o declaración, filtros por período y estado.
-- Detalle completo de cada declaración y impresión de reporte.
-- Exportación real de declaraciones y bitácora a archivos CSV.
-- Bitácora de acciones generadas durante la sesión.
-- Diseño responsive para escritorio, tablet y móvil.
+La aplicación busca reducir riesgo operativo al:
 
-## Ejecución
+- validar estructura, RUT, período, monto y duplicados;
+- guardar cada registro del lote con su estado y observación, incluidos los rechazados;
+- diferenciar registros válidos, observados y rechazados;
+- permitir consulta de declaraciones y exportación de resultados;
+- registrar acciones realizadas durante la sesión;
 
-Requerir Windows con Python 3 y Node.js:
+En una carga, el navegador interpreta el archivo y envía las filas a la API. El backend vuelve a validar los datos, registra el lote y guarda cada fila con su identificador, estado y observación. El mantenedor y el dashboard consultan la base; las acciones de sesión, validación, consulta e informes quedan auditadas.
 
-```powershell
-cd C:\Users\Seek\Downloads\POO\nuamdemo\prototipo
-py -m http.server 3000 --bind 127.0.0.1
-```
+La aplicación es de un solo proceso local y escucha en `127.0.0.1:3000`. SQLite permite persistencia entre reinicios, pero no sustituye una base de datos de servidor para operación multiusuario.
 
-Abrir `http://127.0.0.1:3000`.
+## 3. Ejecución en Windows
 
-También puede ejecutarse desde esta carpeta con:
+Si prefieres usar la terminal, abre una terminal **PowerShell** en la carpeta `prototipo` y ejecuta:
 
 ```powershell
+npm.cmd run migrate
+npm.cmd run seed
 npm.cmd start
 ```
 
-## Validación técnica
+`migrate` prepara las tablas, `seed` crea las cuentas y datos iniciales, y `start` inicia el servidor. Deja esa terminal abierta mientras uses la aplicación.
+
+Luego abre `http://127.0.0.1:3000` en el navegador. Si PowerShell bloquea `npm`, usa `npm.cmd` como en los ejemplos. Para detener el servidor, vuelve a la terminal y presiona `Ctrl+C`.
+
+## 4. Verificación técnica
 
 ```powershell
 npm.cmd run check
+npm.cmd test
 ```
 
-## Uso para la demostración
+La suite de backend verifica autenticación, permisos, expiración de sesión, validación, persistencia de declaraciones, duplicados y manejo de solicitudes incorrectas. Las pruebas utilizan una base temporal y no modifican los datos de ejecución en `nuam.db`.
 
-1. Seleccionar Administrador, Analista tributario o Auditor.
-2. Ingresar al resumen y recorrer los módulos disponibles.
-3. En Carga masiva, seleccionar un CSV con columnas `rut`, `periodo` y `monto`.
-4. Iniciar la validación y revisar el resultado.
-5. Abrir Mantenedor, aplicar filtros y consultar un detalle.
-6. Exportar el listado o imprimir el reporte.
-7. Mostrar Auditoría y exportar la bitácora.
+## 5. Demostración recomendada
 
-Ejemplo mínimo de CSV:
+1. Seleccionar un perfil y ingresar.
+2. Mostrar el resumen, la persistencia y los datos almacenados.
+3. Ir a Carga masiva.
+4. Descargar la plantilla CSV.
+5. Cargar el ejemplo mínimo incluido abajo.
+6. Ejecutar la validación y explicar cada contador.
+7. Abrir Mantenedor y aplicar filtros.
+8. Mostrar el detalle e imprimir el reporte.
+9. Exportar declaraciones.
+10. Mostrar Auditoría y exportar la bitácora.
+
+Ejemplo mínimo:
 
 ```csv
 rut,periodo,monto
-12.345.678-9,2026,12450000
-98.765.432-1,2026,4850000
+12.345.670-K,2028,12450000
+12.345.671-8,2028,4850000
 ```
 
-## Alcance y limitaciones
-
-El prototipo no utiliza backend ni almacenamiento permanente. Los datos referenciales se reinician al recargar. Las integraciones reales de autenticación, repositorio, motor tributario, firma, cifrado y persistencia quedan definidas como evolución productiva.
+Para demostrar un rechazo, cambia el dígito verificador de uno de los RUT. La carga registra cada fila con su resultado y el mantenedor la muestra después de validarla.

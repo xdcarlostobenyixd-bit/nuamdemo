@@ -2,5 +2,11 @@
   "name":"nuamdemo",
   "version":"1.0.0",
   "private":true,
-  "scripts":{"start":"py -m http.server 3000 --bind 127.0.0.1","check":"node --check app.js"}
+  "scripts":{
+    "start":"py server.py",
+    "check":"node --check app.js && py -m py_compile server.py",
+    "test":"py -m unittest -v test_server.py",
+    "seed":"py server.py --seed",
+    "migrate":"py server.py --migrate"
+  }
 }
