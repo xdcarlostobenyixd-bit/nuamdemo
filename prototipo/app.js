@@ -163,7 +163,7 @@ function renderLogin() {
     </div>
     <div class="login-card"><div class="card">
       <span class="tag">SISTEMA WEB CON BASE DE DATOS</span><h2>Ingresa al entorno</h2>
-      <p class="muted">Selecciona un perfil autorizado. Las acciones quedan registradas en SQLite.</p>
+      <p class="muted">Selecciona un perfil autorizado. Las acciones quedan registradas en la base de datos.</p>
       <div class="role-grid">${Object.keys(profiles).map(role => `
         <button class="role ${role === state.profile ? 'active':''}" data-role="${role}">
           <span class="role-icon">${profiles[role].initials}</span>
@@ -243,7 +243,7 @@ function dashboard() {
   const metrics = state.dashboard || {declarations:0,batches:0,rejected:0,warnings:0};
   shell('Resumen operativo','Monitorea el estado del proceso de calificaciones tributarias.',`
     <section class="metrics">
-      <article class="metric"><span>Declaraciones almacenadas</span><b>${metrics.declarations}</b><small>Persistencia SQLite</small></article>
+      <article class="metric"><span>Declaraciones almacenadas</span><b>${metrics.declarations}</b><small>Persistencia de datos</small></article>
       <article class="metric"><span>Lotes validados</span><b>${metrics.batches}</b><small>Procesamiento registrado</small></article>
       <article class="metric"><span>Observaciones</span><b>${metrics.warnings}</b><small>Requieren revisión</small></article>
       <article class="metric"><span>Rechazados</span><b>${metrics.rejected}</b><small class="danger">datos de control</small></article>
@@ -251,7 +251,7 @@ function dashboard() {
     <section class="grid-2">
       <article class="panel"><h2>Acción rápida</h2><div class="dropzone"><div><strong>Inicia una carga masiva DJ1948</strong><p>Accede al flujo de validación de archivos CSV o XLSX.</p><button class="primary" id="goUpload" style="max-width:260px">Ir a carga masiva</button></div></div></article>
       <article class="panel"><h2>Estado operativo</h2><div class="recent">
-        <div class="recent-row"><span>Conexión de base de datos<small>Persistencia SQLite</small></span><b class="pill ok">● Operativa</b></div>
+        <div class="recent-row"><span>Conexión de base de datos<small>Persistencia de datos</small></span><b class="pill ok">● Operativa</b></div>
         <div class="recent-row"><span>Auditoría de eventos<small>Eventos persistidos</small></span><b class="pill ok">● Activa</b></div>
         <div class="recent-row"><span>Registros observados<small>Revisión pendiente</small></span><b class="pill warn">▲ ${metrics.warnings} casos</b></div>
       </div></article>

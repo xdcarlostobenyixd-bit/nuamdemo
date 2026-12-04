@@ -58,6 +58,28 @@ class ApplicationApiTests(unittest.TestCase):
 
         self.assertEqual(self.client.get("/server.py").status_code, 404)
 
+    def test_application_startup_migrates_an_empty_database(self):
+        previous_path = app.DB_PATH
+        app.DB_PATH = Path(self.tempdir.name) / "startup.sqlite"
+        try:
+            with TestClient(app.app):
+                with app.connect() as db:
+                    tables = {
+                        row["name"]
+                        for row in db.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table'"
+                        ).fetchall()
+                    }
+            self.assertTrue({
+                "users",
+                "sessions",
+                "declarations",
+                "validation_batches",
+                "audit_events",
+            }.issubset(tables))
+        finally:
+            app.DB_PATH = previous_path
+
     def test_requires_authentication_and_rejects_bad_credentials(self):
         status, _ = self.request("/api/dashboard")
         self.assertEqual(status, 401)

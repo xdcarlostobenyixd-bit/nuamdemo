@@ -6,7 +6,7 @@ import re
 import secrets
 import sqlite3
 import sys
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -328,7 +328,15 @@ PROFILE_ACCESS = {
     "Auditor": {"dashboard", "mantenedor", "auditoria"},
 }
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(_app):
+    migrate()
+    if _is_postgres() and os.getenv("NUAM_SEED_PASSWORD"):
+        seed()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 
 def error(status, message):

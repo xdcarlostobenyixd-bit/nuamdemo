@@ -46,17 +46,8 @@ La suite de backend verifica autenticación, permisos, expiración de sesión, v
 2. En Vercel, importa el repositorio `xdcarlostobenyixd-bit/nuamdemo` y configura **Root Directory** como `prototipo`.
 3. En las variables de entorno de Vercel, agrega `DATABASE_URL` con la cadena de conexión de Neon. Para previews, usa una base o rama separada para no mezclar sus datos con producción.
 4. Vercel detectará la aplicación FastAPI desde `server.py` e instalará las dependencias de `requirements.txt`. Despliega el proyecto.
-5. Inicializa las cuentas y datos de demostración una sola vez desde PowerShell, en la carpeta `prototipo`, usando la misma cadena de conexión. La contraseña se solicita sin quedar escrita en el comando:
-
-   ```powershell
-   $env:DATABASE_URL = Read-Host "Pega la cadena de conexión de Neon"
-   $env:NUAM_SEED_PASSWORD = Read-Host "Define la contraseña inicial"
-   npm.cmd run seed
-   Remove-Item Env:DATABASE_URL
-   Remove-Item Env:NUAM_SEED_PASSWORD
-   ```
-
-`NUAM_SEED_PASSWORD` debe ser una contraseña larga y única; no es necesario guardarla en Vercel. El comando inicializa los perfiles `admin`, `analista` y `auditor` con esa misma contraseña. Comprueba el despliegue en `/api/health`.
+5. Agrega temporalmente `NUAM_SEED_PASSWORD` como variable **Secret** en Production. Elige una contraseña larga y única; el primer arranque crea las tablas y las cuentas/datos iniciales, usando esa contraseña para los perfiles `admin`, `analista` y `auditor`.
+6. Cuando `/api/health` responda correctamente y puedas iniciar sesión, elimina `NUAM_SEED_PASSWORD` de Vercel y redepliega. La base ya conserva las cuentas; guarda la contraseña en un gestor seguro.
 
 Esta configuración es adecuada para una demostración. No ingreses datos tributarios personales reales sin una revisión de seguridad y de las reglas de negocio.
 
