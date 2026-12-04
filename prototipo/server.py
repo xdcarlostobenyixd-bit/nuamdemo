@@ -61,7 +61,14 @@ def execute(db, statement, params=()):
 
 
 def executemany(db, statement, params):
-    return db.executemany(prepare_statement(statement), params)
+    statement = prepare_statement(statement)
+    if _is_postgres():
+        cursor = db.cursor()
+        try:
+            return cursor.executemany(statement, params)
+        finally:
+            cursor.close()
+    return db.executemany(statement, params)
 
 
 def password_hash(password, salt=None):

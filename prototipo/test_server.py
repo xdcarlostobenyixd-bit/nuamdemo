@@ -86,7 +86,7 @@ class ApplicationApiTests(unittest.TestCase):
         rows = [("one", 1), ("two", 2)]
         with patch.object(app, "DATABASE_URL", "postgresql://example/db"):
             app.executemany(connection, "INSERT INTO items VALUES(?,?)", rows)
-        connection.executemany.assert_called_once_with(
+        connection.cursor.return_value.executemany.assert_called_once_with(
             "INSERT INTO items VALUES(%s,%s)",
             rows,
         )
