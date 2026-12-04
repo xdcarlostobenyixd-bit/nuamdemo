@@ -91,6 +91,33 @@ class ApplicationApiTests(unittest.TestCase):
             rows,
         )
 
+    def test_password_reset_updates_only_selected_profile(self):
+        new_password = "new-test-password-2026"
+        with app.connect() as db:
+            app.reset_demo_password(db, "analista", new_password)
+
+        status, _ = self.request(
+            "/api/login",
+            "POST",
+            {"username": "analista", "password": new_password},
+        )
+        self.assertEqual(status, 200)
+
+        status, _ = self.request(
+            "/api/login",
+            "POST",
+            {"username": "analista", "password": "NUAM2026"},
+        )
+        self.assertEqual(status, 401)
+
+        for username in ("admin", "auditor"):
+            status, _ = self.request(
+                "/api/login",
+                "POST",
+                {"username": username, "password": "NUAM2026"},
+            )
+            self.assertEqual(status, 200)
+
     def test_requires_authentication_and_rejects_bad_credentials(self):
         status, _ = self.request("/api/dashboard")
         self.assertEqual(status, 401)

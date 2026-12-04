@@ -7,6 +7,7 @@
     "check":"node --check app.js && py -m py_compile server.py",
     "test":"py -m unittest -v test_server.py",
     "seed":"py server.py --seed",
-    "migrate":"py server.py --migrate"
+    "migrate":"py server.py --migrate",
+    "reset-password":"py server.py --reset-password"
   }
 }

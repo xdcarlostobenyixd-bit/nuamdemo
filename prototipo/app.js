@@ -170,7 +170,7 @@ function renderLogin() {
           <span><strong>${role}</strong><small>${role === 'Administrador' ? 'Gestión completa y auditoría' : role === 'Auditor' ? 'Consulta y trazabilidad' : 'Carga, validación y consulta'}</small></span>
         </button>`).join('')}        </div>
         <label class="muted" for="password">Contraseña de acceso</label>
-        <input id="password" type="password" value="NUAM2026" autocomplete="current-password" style="width:100%;margin:.45rem 0 1rem;padding:.75rem;border:1px solid var(--line);border-radius:8px">
+        <input id="password" type="password" autocomplete="current-password" style="width:100%;margin:.45rem 0 1rem;padding:.75rem;border:1px solid var(--line);border-radius:8px">
       <button class="primary" id="enter">Acceder al sistema</button>
           <p class="demo-note">Usuarios iniciales: admin · analista · auditor</p>
     </div></div>

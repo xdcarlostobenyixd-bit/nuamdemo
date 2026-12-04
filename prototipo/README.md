@@ -49,6 +49,24 @@ La suite de backend verifica autenticación, permisos, expiración de sesión, v
 5. Agrega temporalmente `NUAM_SEED_PASSWORD` como variable **Secret** en Production. Elige una contraseña larga y única; el primer arranque crea las tablas y las cuentas/datos iniciales, usando esa contraseña para los perfiles `admin`, `analista` y `auditor`.
 6. Cuando `/api/health` responda correctamente y puedas iniciar sesión, elimina `NUAM_SEED_PASSWORD` de Vercel y redepliega. La base ya conserva las cuentas; guarda la contraseña en un gestor seguro.
 
+### Restablecer la contraseña de producción
+
+Si olvidaste la contraseña inicial, rota primero la contraseña del rol PostgreSQL en Neon y actualiza `DATABASE_URL` en Vercel con la conexión nueva. Después, abre PowerShell en `prototipo` y ejecuta el comando; la URL y la nueva contraseña se solicitan ocultas y no deben compartirse:
+
+```powershell
+$secret = Read-Host "Pega la conexión nueva de Neon" -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+try {
+  $env:DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  npm.cmd run reset-password
+} finally {
+  Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+}
+```
+
+El programa pregunta qué usuario restablecer (`admin`, `analista` o `auditor`) y solicita dos veces la nueva contraseña, sin mostrarla. Solo cambia la cuenta elegida y la contraseña debe tener al menos 12 caracteres.
+
 Esta configuración es adecuada para una demostración. No ingreses datos tributarios personales reales sin una revisión de seguridad y de las reglas de negocio.
 
 ## 6. Demostración recomendada

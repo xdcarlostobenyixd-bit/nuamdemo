@@ -1,3 +1,4 @@
+import getpass
 import hashlib
 import hmac
 import json
@@ -211,6 +212,28 @@ def seed():
                 "Valido", "A1", "cierre_2025.xlsx", "21 oct 2026 · 11:17",
                 "Registro original del período",
             ))
+
+
+def reset_demo_password(db, username, password):
+    if len(password) < 12:
+        raise ValueError("La contraseña debe tener al menos 12 caracteres.")
+    if username not in ("admin", "analista", "auditor"):
+        raise ValueError("El usuario debe ser admin, analista o auditor.")
+
+    user = execute(
+        db,
+        "SELECT username FROM users WHERE username=?",
+        (username,),
+    ).fetchone()
+    if not user:
+        raise RuntimeError(f"No se encontró la cuenta {username}.")
+
+    salt, digest = password_hash(password)
+    execute(
+        db,
+        "UPDATE users SET password_salt=?,password_hash=? WHERE username=?",
+        (salt, digest, username),
+    )
 
 
 def normalize_rut(rut):
@@ -659,6 +682,18 @@ def static_file(path: str):
 
 def main():
     migrate()
+    if "--reset-password" in sys.argv:
+        if not _is_postgres():
+            raise RuntimeError("Configura DATABASE_URL para restablecer las cuentas de producción.")
+        username = input("Usuario (admin/analista/auditor): ").strip()
+        password = getpass.getpass("Nueva contraseña: ")
+        confirmation = getpass.getpass("Confirma la nueva contraseña: ")
+        if password != confirmation:
+            raise ValueError("Las contraseñas no coinciden.")
+        with connect() as db:
+            reset_demo_password(db, username, password)
+        print(f"Contraseña restablecida para {username}.")
+        return
     if "--seed" in sys.argv:
         seed()
         print(f"Base de datos inicializada: {DB_PATH}")
