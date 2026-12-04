@@ -215,8 +215,8 @@ def seed():
 
 
 def reset_demo_password(db, username, password):
-    if len(password) < 12:
-        raise ValueError("La contraseña debe tener al menos 12 caracteres.")
+    if not 12 <= len(password) <= 1024:
+        raise ValueError("La contraseña debe tener entre 12 y 1024 caracteres.")
     if username not in ("admin", "analista", "auditor"):
         raise ValueError("El usuario debe ser admin, analista o auditor.")
 
@@ -361,9 +361,14 @@ def validate_rows(rows, existing_keys=None):
 
 
 PROFILE_ACCESS = {
-    "Administrador": {"dashboard", "carga", "mantenedor", "auditoria"},
+    "Administrador": {"dashboard", "carga", "mantenedor", "auditoria", "usuarios"},
     "Analista tributario": {"dashboard", "carga", "mantenedor"},
     "Auditor": {"dashboard", "mantenedor", "auditoria"},
+}
+USER_PROFILES = {
+    "Administrador",
+    "Analista tributario",
+    "Auditor",
 }
 
 @asynccontextmanager
@@ -666,6 +671,155 @@ async def post_audit(request: Request):
         return error(422, "Acción de auditoría no permitida")
     audit(user, action, detail)
     return JSONResponse(status_code=201, content={"recorded": True})
+
+
+@app.get("/api/users")
+def list_users(request: Request):
+    user = require_login(request)
+    if not isinstance(user, dict):
+        return user
+    if "usuarios" not in PROFILE_ACCESS[user["profile"]]:
+        return error(403, "Permiso insuficiente")
+    with connect() as db:
+        rows = [
+            dict(row)
+            for row in execute(
+                db,
+                "SELECT username,profile,active FROM users ORDER BY username",
+            ).fetchall()
+        ]
+    return {"items": rows}
+
+
+@app.post("/api/users")
+async def create_user(request: Request):
+    user = require_login(request)
+    if not isinstance(user, dict):
+        return user
+    if "usuarios" not in PROFILE_ACCESS[user["profile"]]:
+        return error(403, "Permiso insuficiente")
+    body = await read_json(request)
+    if body is None or set(body) != {"username", "profile", "password"}:
+        return error(422, "Se requiere usuario, perfil y contraseña.")
+
+    if not isinstance(body["username"], str):
+        return error(422, "El usuario debe ser texto.")
+    username = body["username"].strip().lower()
+    profile = body["profile"]
+    password = body["password"]
+    if not re.fullmatch(r"(?=.*[a-z0-9])[a-z0-9._-]{3,32}", username):
+        return error(422, "El usuario debe tener 3 a 32 caracteres: letras, números, punto, guion o guion bajo.")
+    if not isinstance(profile, str) or profile not in USER_PROFILES:
+        return error(422, "Perfil no válido.")
+    if not isinstance(password, str) or not 12 <= len(password) <= 1024:
+        return error(422, "La contraseña debe tener entre 12 y 1024 caracteres.")
+
+    salt, digest = password_hash(password)
+    with connect() as db:
+        if execute(db, "SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+            return error(409, "Ese usuario ya existe.")
+        execute(
+            db,
+            "INSERT INTO users(username,password_salt,password_hash,profile) VALUES(?,?,?,?)",
+            (username, salt, digest, profile),
+        )
+    audit(user, "Usuario creado", f"{username} · {profile}")
+    return JSONResponse(
+        status_code=201,
+        content={"username": username, "profile": profile, "active": True},
+    )
+
+
+@app.patch("/api/users/{username}")
+async def update_user(username: str, request: Request):
+    user = require_login(request)
+    if not isinstance(user, dict):
+        return user
+    if "usuarios" not in PROFILE_ACCESS[user["profile"]]:
+        return error(403, "Permiso insuficiente")
+    body = await read_json(request)
+    allowed_fields = {"profile", "active", "password"}
+    if body is None or not body or set(body) - allowed_fields:
+        return error(422, "Indica perfil, estado activo o nueva contraseña.")
+
+    if "profile" in body and (
+        not isinstance(body["profile"], str) or body["profile"] not in USER_PROFILES
+    ):
+        return error(422, "Perfil no válido.")
+    if "active" in body and type(body["active"]) is not bool:
+        return error(422, "El estado activo debe ser verdadero o falso.")
+    if "password" in body and (
+        not isinstance(body["password"], str) or not 12 <= len(body["password"]) <= 1024
+    ):
+        return error(422, "La contraseña debe tener entre 12 y 1024 caracteres.")
+
+    username = username.strip().lower()
+    changes = []
+    with connect() as db:
+        target = execute(
+            db,
+            "SELECT id,username,profile,active FROM users WHERE username=?",
+            (username,),
+        ).fetchone()
+        if not target:
+            return error(404, "Usuario no encontrado.")
+
+        new_profile = body.get("profile", target["profile"])
+        new_active = body.get("active", bool(target["active"]))
+        is_self = username == user["username"]
+        if is_self and (new_profile != "Administrador" or not new_active):
+            return error(409, "No puedes quitarte el acceso de administrador.")
+
+        was_active_admin = (
+            target["profile"] == "Administrador" and bool(target["active"])
+        )
+        remains_active_admin = new_profile == "Administrador" and new_active
+        if was_active_admin and not remains_active_admin:
+            active_admins = execute(
+                db,
+                "SELECT COUNT(*) AS total FROM users WHERE profile=? AND active=1",
+                ("Administrador",),
+            ).fetchone()["total"]
+            if active_admins <= 1:
+                return error(409, "Debe quedar al menos un administrador activo.")
+
+        if new_profile != target["profile"]:
+            changes.append(f"perfil {target['profile']} → {new_profile}")
+        if new_active != bool(target["active"]):
+            changes.append("cuenta activada" if new_active else "cuenta desactivada")
+        if "password" in body:
+            salt, digest = password_hash(body["password"])
+            execute(
+                db,
+                "UPDATE users SET password_salt=?,password_hash=? WHERE username=?",
+                (salt, digest, username),
+            )
+            changes.append("contraseña restablecida")
+
+        if new_profile != target["profile"] or new_active != bool(target["active"]):
+            execute(
+                db,
+                "UPDATE users SET profile=?,active=? WHERE username=?",
+                (new_profile, int(new_active), username),
+            )
+        if changes:
+            if is_self:
+                execute(
+                    db,
+                    "DELETE FROM sessions WHERE user_id=? AND token<>?",
+                    (target["id"], request.cookies.get("nuam_session", "")),
+                )
+            else:
+                execute(db, "DELETE FROM sessions WHERE user_id=?", (target["id"],))
+
+    if not changes:
+        return error(422, "No se indicaron cambios.")
+    audit(user, "Usuario actualizado", f"{username} · {', '.join(changes)}")
+    return {
+        "username": username,
+        "profile": new_profile,
+        "active": new_active,
+    }
 
 
 @app.get("/")

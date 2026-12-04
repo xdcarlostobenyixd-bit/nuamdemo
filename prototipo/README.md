@@ -16,6 +16,14 @@ En una carga, el navegador interpreta el archivo y envía las filas a la API. El
 
 En local, la aplicación usa SQLite y escucha en `127.0.0.1:3000`. En Vercel se conecta a PostgreSQL mediante `DATABASE_URL`; las tablas se crean al iniciar la aplicación. La base SQLite no se usa en Vercel.
 
+## 2. Perfiles y permisos
+
+- **Administrador:** puede operar el sistema, cargar y validar lotes, consultar declaraciones, revisar auditoría y administrar cuentas. Puede crear usuarios, asignar perfiles, restablecer contraseñas y activar/desactivar cuentas. Las cuentas se desactivan en vez de eliminarse para conservar la trazabilidad; debe quedar al menos un administrador activo.
+- **Analista tributario:** puede cargar y validar lotes, consultar declaraciones y exportar resultados. No puede administrar cuentas ni acceder a la bitácora.
+- **Auditor:** puede consultar y exportar declaraciones, revisar y exportar la bitácora e imprimir informes. No puede cargar datos, modificar declaraciones ni administrar cuentas.
+
+Los permisos se validan en la API además de ocultar las secciones correspondientes en la interfaz. La gestión de usuarios está disponible en el menú **Usuarios** para el administrador.
+
 ## 3. Ejecución en Windows
 
 Si prefieres usar la terminal, abre una terminal **PowerShell** en la carpeta `prototipo` y ejecuta:

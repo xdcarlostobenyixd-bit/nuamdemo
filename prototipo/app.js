@@ -1,10 +1,10 @@
 const profiles = {
-  Administrador: { initials:'AD', access:['dashboard','carga','mantenedor','auditoria'] },
+  Administrador: { initials:'AD', access:['dashboard','carga','mantenedor','auditoria','usuarios'] },
   'Analista tributario': { initials:'AT', access:['dashboard','carga','mantenedor'] },
   Auditor: { initials:'AU', access:['dashboard','mantenedor','auditoria'] }
 };
 
-const routeByPage = { dashboard:'resumen', carga:'carga', mantenedor:'mantenedor', auditoria:'auditoria' };
+const routeByPage = { dashboard:'resumen', carga:'carga', mantenedor:'mantenedor', auditoria:'auditoria', usuarios:'usuarios' };
 const savedRoute = location.hash.replace('#/','');
 const initialPage = Object.keys(routeByPage).find(key => routeByPage[key] === savedRoute) || 'dashboard';
 
@@ -22,11 +22,12 @@ let state = {
   validationRunning:false,
   dashboard:null,
   serverAudit:null,
+  users:[],
   records:[]
 };
 
 const app = document.querySelector('#app');
-const navItems = [['dashboard','Resumen'],['carga','Carga masiva'],['mantenedor','Mantenedor'],['auditoria','Auditoría']];
+const navItems = [['dashboard','Resumen'],['carga','Carga masiva'],['mantenedor','Mantenedor'],['auditoria','Auditoría'],['usuarios','Usuarios']];
 const statusClass = status => status === 'Válido' ? 'ok' : status === 'Advertencia' ? 'warn' : 'bad';
 const statusIcon = status => status === 'Válido' ? '●' : status === 'Advertencia' ? '▲' : '●';
 
@@ -110,6 +111,9 @@ async function loadAuthenticatedData() {
   }
   const result = await api('/api/declarations');
   state.records = mapDeclarations(result.items);
+  if (profiles[state.profile].access.includes('usuarios')) {
+    state.users = (await api('/api/users')).items;
+  }
 }
 
 async function refreshAuthenticatedData() {
@@ -167,7 +171,7 @@ function renderLogin() {
       <div class="role-grid">${Object.keys(profiles).map(role => `
         <button class="role ${role === state.profile ? 'active':''}" data-role="${role}">
           <span class="role-icon">${profiles[role].initials}</span>
-          <span><strong>${role}</strong><small>${role === 'Administrador' ? 'Gestión completa y auditoría' : role === 'Auditor' ? 'Consulta y trazabilidad' : 'Carga, validación y consulta'}</small></span>
+          <span><strong>${role}</strong><small>${role === 'Administrador' ? 'Usuarios, operación y auditoría' : role === 'Auditor' ? 'Consulta e informes, sin carga' : 'Carga, validación y consulta'}</small></span>
         </button>`).join('')}        </div>
         <label class="muted" for="password">Contraseña de acceso</label>
         <input id="password" type="password" autocomplete="current-password" style="width:100%;margin:.45rem 0 1rem;padding:.75rem;border:1px solid var(--line);border-radius:8px">
@@ -226,6 +230,7 @@ function shell(title, subtitle, body) {
     state.selected = null;
     state.dashboard = null;
     state.serverAudit = null;
+    state.users = [];
     state.records = [];
     state.progress = 0;
     state.file = '';
@@ -241,6 +246,7 @@ function shell(title, subtitle, body) {
 
 function dashboard() {
   const metrics = state.dashboard || {declarations:0,batches:0,rejected:0,warnings:0};
+  const canUpload = profiles[state.profile].access.includes('carga');
   shell('Resumen operativo','Monitorea el estado del proceso de calificaciones tributarias.',`
     <section class="metrics">
       <article class="metric"><span>Declaraciones almacenadas</span><b>${metrics.declarations}</b><small>Persistencia de datos</small></article>
@@ -249,14 +255,14 @@ function dashboard() {
       <article class="metric"><span>Rechazados</span><b>${metrics.rejected}</b><small class="danger">datos de control</small></article>
     </section>
     <section class="grid-2">
-      <article class="panel"><h2>Acción rápida</h2><div class="dropzone"><div><strong>Inicia una carga masiva DJ1948</strong><p>Accede al flujo de validación de archivos CSV o XLSX.</p><button class="primary" id="goUpload" style="max-width:260px">Ir a carga masiva</button></div></div></article>
+      <article class="panel"><h2>Acción rápida</h2><div class="dropzone"><div><strong>${canUpload ? 'Inicia una carga masiva DJ1948' : 'Consulta declaraciones DJ1948'}</strong><p>${canUpload ? 'Accede al flujo de validación de archivos CSV o XLSX.' : 'Revisa declaraciones e informes sin modificar los datos.'}</p><button class="primary" id="goUpload" style="max-width:260px">${canUpload ? 'Ir a carga masiva' : 'Ir al mantenedor'}</button></div></div></article>
       <article class="panel"><h2>Estado operativo</h2><div class="recent">
         <div class="recent-row"><span>Conexión de base de datos<small>Persistencia de datos</small></span><b class="pill ok">● Operativa</b></div>
         <div class="recent-row"><span>Auditoría de eventos<small>Eventos persistidos</small></span><b class="pill ok">● Activa</b></div>
         <div class="recent-row"><span>Registros observados<small>Revisión pendiente</small></span><b class="pill warn">▲ ${metrics.warnings} casos</b></div>
       </div></article>
     </section>`);
-  document.querySelector('#goUpload').onclick = () => setPage('carga');
+  document.querySelector('#goUpload').onclick = () => setPage(canUpload ? 'carga' : 'mantenedor');
 }
 
 function parseDelimitedText(text) {
@@ -556,12 +562,116 @@ function audit() {
   };
 }
 
+function userManagement() {
+  const userOptions = ['Administrador','Analista tributario','Auditor'];
+  const profileOptions = selected => userOptions.map(profile =>
+    `<option value="${profile}" ${profile === selected ? 'selected' : ''}>${profile}</option>`
+  ).join('');
+  const userRows = state.users.length
+    ? state.users.map(user => {
+      const isSelf = user.username === state.username;
+      const active = Boolean(user.active);
+      return `<tr>
+        <td><b>${escapeHtml(user.username)}</b>${isSelf ? '<br><small>Sesión actual</small>' : ''}</td>
+        <td><select data-profile ${isSelf ? 'disabled' : ''}>${profileOptions(user.profile)}</select></td>
+        <td><select data-active ${isSelf ? 'disabled' : ''}>
+          <option value="true" ${active ? 'selected' : ''}>Activa</option>
+          <option value="false" ${!active ? 'selected' : ''}>Desactivada</option>
+        </select></td>
+        <td><input data-password type="password" autocomplete="new-password" minlength="12" maxlength="1024" placeholder="Opcional · 12+ caracteres" aria-label="Nueva contraseña para ${escapeHtml(user.username)}"></td>
+        <td><button class="secondary" data-save-user="${escapeHtml(user.username)}">Guardar</button></td>
+      </tr>`;
+    }).join('')
+    : '<tr><td colspan="5" class="empty">No hay cuentas de usuario.</td></tr>';
+
+  shell('Gestión de usuarios','Administra cuentas y perfiles. Cada cambio queda registrado en auditoría.',`
+    <section class="grid-2">
+      <article class="panel">
+        <h2>Crear usuario</h2>
+        <form class="user-form" id="createUserForm">
+          <label>Usuario<input id="newUsername" required minlength="3" maxlength="32" pattern="(?=.*[a-zA-Z0-9])[a-zA-Z0-9._-]{3,32}" autocomplete="off"></label>
+          <label>Perfil<select id="newProfile">${profileOptions('Analista tributario')}</select></label>
+          <label>Contraseña inicial<input id="newPassword" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label>
+          <button class="primary" type="submit">Crear cuenta</button>
+        </form>
+        <p class="muted">Comparte la contraseña inicial por un canal seguro. No se puede consultar después.</p>
+      </article>
+      <article class="panel">
+        <h2>Permisos por perfil</h2>
+        <div class="recent">
+          <div class="recent-row"><span>Administrador<small>Usuarios, operación y auditoría</small></span><b class="pill ok">Completo</b></div>
+          <div class="recent-row"><span>Analista<small>Carga, validación y consulta</small></span><b class="pill warn">Operación</b></div>
+          <div class="recent-row"><span>Auditor<small>Consulta e informes, sin carga</small></span><b class="pill">Solo lectura</b></div>
+        </div>
+        <p class="muted">Desactivar una cuenta bloquea nuevas solicitudes sin borrar su historial.</p>
+      </article>
+    </section>
+    <section class="panel user-list">
+      <h2>Cuentas existentes</h2>
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Usuario</th><th>Perfil</th><th>Estado</th><th>Restablecer contraseña</th><th></th></tr></thead>
+        <tbody>${userRows}</tbody>
+      </table></div>
+    </section>`);
+
+  document.querySelector('#createUserForm').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    try {
+      await api('/api/users', {
+        method:'POST',
+        body:JSON.stringify({
+          username:document.querySelector('#newUsername').value,
+          profile:document.querySelector('#newProfile').value,
+          password:document.querySelector('#newPassword').value
+        })
+      });
+      state.users = (await api('/api/users')).items;
+      form.reset();
+      showToast('Cuenta creada.');
+    } catch (error) {
+      showToast(error.message);
+    }
+  };
+
+  document.querySelectorAll('[data-save-user]').forEach(button => {
+    button.onclick = async () => {
+      const row = button.closest('tr');
+      const current = state.users.find(item => item.username === button.dataset.saveUser);
+      const password = row.querySelector('[data-password]').value;
+      const payload = {};
+      const profile = row.querySelector('[data-profile]').value;
+      const active = row.querySelector('[data-active]').value === 'true';
+      if (profile !== current.profile) payload.profile = profile;
+      if (active !== Boolean(current.active)) payload.active = active;
+      if (password) payload.password = password;
+      if (!Object.keys(payload).length) {
+        showToast('No hay cambios para guardar.');
+        return;
+      }
+      try {
+        await api(`/api/users/${encodeURIComponent(current.username)}`, {
+          method:'PATCH',
+          body:JSON.stringify(payload)
+        });
+        state.users = (await api('/api/users')).items;
+        showToast(current.username === state.username
+          ? 'Contraseña actualizada.'
+          : 'Cambios guardados; el usuario debe iniciar sesión nuevamente.');
+      } catch (error) {
+        showToast(error.message);
+      }
+    };
+  });
+}
+
 function render() {
   if (state.page === 'login') renderLogin();
   else if (state.page === 'dashboard') dashboard();
   else if (state.page === 'carga') upload();
   else if (state.page === 'mantenedor') maintainer();
-  else audit();
+  else if (state.page === 'auditoria') audit();
+  else if (state.page === 'usuarios') userManagement();
 }
 
 bootstrap();

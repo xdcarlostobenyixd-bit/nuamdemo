@@ -185,7 +185,9 @@ class ApplicationApiTests(unittest.TestCase):
     def test_role_permissions_and_expired_sessions(self):
         self.assertEqual(self.login("auditor")["profile"], "Auditor")
         self.assertEqual(self.request("/api/dashboard")[0], 200)
+        self.assertEqual(self.request("/api/declarations")[0], 200)
         self.assertEqual(self.request("/api/audit")[0], 200)
+        self.assertEqual(self.request("/api/users")[0], 403)
         self.assertEqual(
             self.request(
                 "/api/validate",
@@ -194,6 +196,10 @@ class ApplicationApiTests(unittest.TestCase):
             )[0],
             403,
         )
+
+        self.login("analista")
+        self.assertEqual(self.request("/api/audit")[0], 403)
+        self.assertEqual(self.request("/api/users")[0], 403)
 
         token = "expired-test-session"
         with app.connect() as db:
@@ -209,6 +215,108 @@ class ApplicationApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertFalse(body["authenticated"])
+
+    def test_admin_can_manage_users_without_losing_admin_access(self):
+        self.login("admin")
+        status, users = self.request("/api/users")
+        self.assertEqual(status, 200)
+        self.assertTrue(all("password_hash" not in item for item in users["items"]))
+
+        status, created = self.request(
+            "/api/users",
+            "POST",
+            {
+                "username": "nuevo.analista",
+                "profile": "Analista tributario",
+                "password": "initial-user-password",
+            },
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(created["profile"], "Analista tributario")
+        user_client = TestClient(app.app)
+        status, user_session = self.request(
+            "/api/login",
+            "POST",
+            {"username": "nuevo.analista", "password": "initial-user-password"},
+            client=user_client,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(user_session["profile"], "Analista tributario")
+
+        self.assertEqual(
+            self.request(
+                "/api/users",
+                "POST",
+                {
+                    "username": "nuevo.analista",
+                    "profile": "Analista tributario",
+                    "password": "initial-user-password",
+                },
+            )[0],
+            409,
+        )
+
+        status, _ = self.request(
+            "/api/users/nuevo.analista",
+            "PATCH",
+            {"profile": "Auditor"},
+        )
+        self.assertEqual(status, 200)
+        status, user_session = self.request("/api/session", client=user_client)
+        self.assertEqual(status, 200)
+        self.assertFalse(user_session["authenticated"])
+        status, user_session = self.request(
+            "/api/login",
+            "POST",
+            {"username": "nuevo.analista", "password": "initial-user-password"},
+            client=user_client,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(user_session["profile"], "Auditor")
+
+        status, _ = self.request(
+            "/api/users/nuevo.analista",
+            "PATCH",
+            {"active": False},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            self.request(
+                "/api/login",
+                "POST",
+                {"username": "nuevo.analista", "password": "initial-user-password"},
+                client=user_client,
+            )[0],
+            401,
+        )
+
+        status, _ = self.request(
+            "/api/users/nuevo.analista",
+            "PATCH",
+            {"active": True, "password": "replacement-user-password"},
+        )
+        self.assertEqual(status, 200)
+        status, session = self.request(
+            "/api/login",
+            "POST",
+            {"username": "nuevo.analista", "password": "replacement-user-password"},
+            client=user_client,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(session["profile"], "Auditor")
+
+        self.assertEqual(
+            self.request(
+                "/api/users/admin",
+                "PATCH",
+                {"profile": "Auditor"},
+            )[0],
+            409,
+        )
+        status, events = self.request("/api/audit")
+        self.assertEqual(status, 200)
+        self.assertIn("Usuario creado", {item["action"] for item in events["items"]})
+        self.assertIn("Usuario actualizado", {item["action"] for item in events["items"]})
 
     def test_invalid_headers_are_rejected_without_writing_a_batch(self):
         self.login()
