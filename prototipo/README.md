@@ -59,13 +59,22 @@ La suite de backend verifica autenticación, permisos, expiración de sesión, v
 
 ### Restablecer la contraseña de producción
 
-Si olvidaste la contraseña inicial, rota primero la contraseña del rol PostgreSQL en Neon y actualiza `DATABASE_URL` en Vercel con la conexión nueva. Después, abre PowerShell en `prototipo` y ejecuta el comando; la URL y la nueva contraseña se solicitan ocultas y no deben compartirse:
+Si olvidaste la contraseña inicial, rota primero la contraseña del rol PostgreSQL en Neon (**Connect → Reset password**) y actualiza `DATABASE_URL` en Vercel con la conexión nueva. Copia solo la URI que empieza con `postgresql://` (sin `psql`, comillas ni texto adicional). Ejecuta el bloque y pega la URI únicamente cuando aparezca el aviso seguro **Pega solo la URI de Neon**; no la pegues directamente en el prompt `PS>`.
 
 ```powershell
-$secret = Read-Host "Pega la conexión nueva de Neon" -AsSecureString
+if (Test-Path .\prototipo\package.json) { Set-Location .\prototipo }
+if (-not (Test-Path .\package.json)) { throw "Abre PowerShell en la raíz del proyecto NUAM." }
+$secret = Read-Host "Pega solo la URI de Neon" -AsSecureString
 $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
 try {
-  $env:DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+  $env:DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr).Trim()
+  if ($env:DATABASE_URL -notmatch '^postgresql://\S+$') {
+    throw "Copia solo la URI de Neon, comenzando con postgresql://."
+  }
+  py -c "import os; from psycopg.conninfo import conninfo_to_dict; conninfo_to_dict(os.environ['DATABASE_URL']); print('Formato de conexión válido')"
+  if ($LASTEXITCODE -ne 0) {
+    throw "La URI no tiene formato válido; no se intentó restablecer la contraseña."
+  }
   npm.cmd run reset-password
 } finally {
   Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
@@ -73,7 +82,7 @@ try {
 }
 ```
 
-El programa pregunta qué usuario restablecer (`admin`, `analista` o `auditor`) y solicita dos veces la nueva contraseña, sin mostrarla. Solo cambia la cuenta elegida y la contraseña debe tener al menos 12 caracteres.
+El programa pregunta qué usuario restablecer (`admin`, `analista` o `auditor`) y solicita dos veces la nueva contraseña, sin mostrarla. Solo cambia la cuenta elegida y la contraseña debe tener entre 12 y 1024 caracteres. La URI y la contraseña nunca deben compartirse en el chat.
 
 Esta configuración es adecuada para una demostración. No ingreses datos tributarios personales reales sin una revisión de seguridad y de las reglas de negocio.
 
