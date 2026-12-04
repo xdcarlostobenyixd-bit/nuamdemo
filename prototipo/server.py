@@ -50,10 +50,18 @@ def connect():
         connection.close()
 
 
-def execute(db, statement, params=()):
+def prepare_statement(statement):
     if _is_postgres():
-        statement = statement.replace("?", "%s")
-    return db.execute(statement, params)
+        return statement.replace("?", "%s")
+    return statement
+
+
+def execute(db, statement, params=()):
+    return db.execute(prepare_statement(statement), params)
+
+
+def executemany(db, statement, params):
+    return db.executemany(prepare_statement(statement), params)
 
 
 def password_hash(password, salt=None):
@@ -170,7 +178,7 @@ def seed():
                  "Valido", "A1", "cierre_2025.xlsx",
                  "21 oct 2026 · 11:17", "Registro original del período"),
             ]
-            db.executemany("INSERT INTO declarations VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
+            executemany(db, "INSERT INTO declarations VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
         else:
             execute(
                 db,

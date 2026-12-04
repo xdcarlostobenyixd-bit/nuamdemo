@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import server as app
 from fastapi.testclient import TestClient
@@ -79,6 +80,16 @@ class ApplicationApiTests(unittest.TestCase):
             }.issubset(tables))
         finally:
             app.DB_PATH = previous_path
+
+    def test_postgres_bulk_insert_converts_parameter_placeholders(self):
+        connection = Mock()
+        rows = [("one", 1), ("two", 2)]
+        with patch.object(app, "DATABASE_URL", "postgresql://example/db"):
+            app.executemany(connection, "INSERT INTO items VALUES(?,?)", rows)
+        connection.executemany.assert_called_once_with(
+            "INSERT INTO items VALUES(%s,%s)",
+            rows,
+        )
 
     def test_requires_authentication_and_rejects_bad_credentials(self):
         status, _ = self.request("/api/dashboard")
