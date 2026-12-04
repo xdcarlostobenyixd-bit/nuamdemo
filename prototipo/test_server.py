@@ -1,14 +1,9 @@
-import http.cookiejar
-import json
 import tempfile
-import threading
 import unittest
-import urllib.error
-import urllib.request
 from pathlib import Path
-from http.server import ThreadingHTTPServer
 
 import server as app
+from fastapi.testclient import TestClient
 
 
 def rut_for(body):
@@ -27,35 +22,21 @@ class ApplicationApiTests(unittest.TestCase):
         self.tempdir = tempfile.TemporaryDirectory()
         app.DB_PATH = Path(self.tempdir.name) / "test.sqlite"
         app.seed()
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), app.NuamHandler)
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
-        self.thread.start()
-        self.base_url = f"http://127.0.0.1:{self.httpd.server_port}"
-        self.cookies = http.cookiejar.CookieJar()
-        self.client = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(self.cookies)
-        )
+        self.client = TestClient(app.app)
+        self.client.__enter__()
 
     def tearDown(self):
-        self.httpd.shutdown()
-        self.httpd.server_close()
-        self.thread.join(timeout=3)
+        self.client.__exit__(None, None, None)
         self.tempdir.cleanup()
 
     def request(self, path, method="GET", payload=None, client=None, headers=None):
-        body = None if payload is None else json.dumps(payload).encode("utf-8")
-        request = urllib.request.Request(
-            self.base_url + path,
-            data=body,
-            method=method,
-            headers={"Content-Type": "application/json", **(headers or {})},
+        response = (client or self.client).request(
+            method,
+            path,
+            json=payload,
+            headers=headers,
         )
-        try:
-            response = (client or self.client).open(request, timeout=5)
-        except urllib.error.HTTPError as error:
-            response = error
-        data = response.read()
-        return response.status, json.loads(data) if data else None
+        return response.status_code, response.json() if response.content else None
 
     def login(self, username="analista"):
         status, body = self.request(
@@ -65,6 +46,17 @@ class ApplicationApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         return body
+
+    def test_vercel_entrypoint_serves_frontend_without_exposing_python_sources(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("NUAM", response.text)
+
+        response = self.client.get("/app.js")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("fetch(", response.text)
+
+        self.assertEqual(self.client.get("/server.py").status_code, 404)
 
     def test_requires_authentication_and_rejects_bad_credentials(self):
         status, _ = self.request("/api/dashboard")
@@ -153,7 +145,7 @@ class ApplicationApiTests(unittest.TestCase):
         status, body = self.request(
             "/api/session",
             headers={"Cookie": f"nuam_session={token}"},
-            client=urllib.request.build_opener(),
+            client=TestClient(app.app),
         )
         self.assertEqual(status, 200)
         self.assertFalse(body["authenticated"])
